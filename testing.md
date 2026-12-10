@@ -145,6 +145,12 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Squelch tag at the right of each side's tags (SQ3), none in the top bar; with two different tones it is only the digit; the DW tag sits by the F
 - [ ] Scan: skip a channel while scanning
 - [ ] Scan from / scan to in the menu
+- \[x\] SCAN BAND: a band scan runs, and 0 skips the frequency it stopped on (one NRFB radio, 2026-12-10)
+- [ ] SCAN BAND 2M and 70CM: the scan stays inside 144–146 / 430–438 MHz (EU/UK), 144–148 / 420–450 MHz (US, AU), in the VFO's step
+- [ ] SCAN BAND AIR 8.33K and AIR 25K: stops on airband stations in AM; 8.33K also on the in-between channels (x.00833, x.01667)
+- [ ] SCAN BAND LPD and PMR446: stops only on their channels (433.075 + n × 25 kHz, 446.00625 + n × 12.5 kHz)
+- [ ] SCAN BAND: SCAN FROM / TO show the band's edges; editing one goes back to CUSTOM; the band is kept after power-off
+- [ ] REGION in MENU → SYSTEM (no `=` start needed); a radio that never saved one starts as EU/UK
 - [ ] Reverse (listen on the repeater's input)
 - [ ] Channel to VFO
 - [ ] SHOW A / SHOW B in the menu
