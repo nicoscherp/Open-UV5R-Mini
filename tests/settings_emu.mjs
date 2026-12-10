@@ -37,7 +37,8 @@ check(conf.sections.some(s => s.name === 'BLUETOOTH'), 'BLUETOOTH has its own se
 for (const s of conf.sections) s.rows = await readSection(link, s.id);
 const all = () => conf.sections.flatMap(s => s.rows), row = n => all().find(r => r.name === n);
 check(all().length >= 45 && new Set(all().map(r => r.id)).size === all().length, `${all().length} rows, each with its own id`);
-check(!row('REGION') && !row('TX LOCK') && !row('PC INSTALL') && !row('SAVE CH') && !row('KEY TEST'), 'no hidden rows, no actions');
+check(!!row('REGION'), 'REGION is a normal row');
+check(!row('TX LOCK') && !row('PC INSTALL') && !row('SAVE CH') && !row('KEY TEST'), 'no hidden rows, no actions');
 check(!row('CH NAME'), 'no channel name while on a VFO');
 if (process.argv.includes('--no-aprs')) {
   check(!all().some(r => r.name.startsWith('APRS')) && !!row('FM RADIO STATION'), 'without the APRS app its settings are not listed, the others are');
@@ -78,6 +79,9 @@ await put('BANDWIDTH', 1, 'NARROW');
 await put('STEP', 4, /K$/);
 await put('SCAN FROM', 430, '430 MHZ');
 await put('SCAN FROM', 480, /^refused/);
+await put('SCAN BAND', 6, 'PMR446');
+await put('SCAN BAND', 7, /^refused: not one/);
+await put('SCAN FROM', 431, '431 MHZ');   // editing the range goes back to CUSTOM
 await put('A/B', 1, 'B');
 await put('A/B', 0, 'A');
 await put('BACKLIGHT', 9, /^refused: not one/);
@@ -91,6 +95,7 @@ await put('FM RADIO STATION', '101.1', '101.1 MHZ');
 await put('FM RADIO VOLUME', 3, '3');
 try { await link.cmd('set put 250 1'); check(false, 'an unknown id is refused'); } catch (e) { check(/not in this radio/.test(e.message), 'an unknown id is refused'); }
 for (const s of conf.sections) s.rows = await readSection(link, s.id);
+check(row('SCAN BAND').value === 'CUSTOM' && row('SCAN FROM').value === '431 MHZ', 'SCAN FROM edited: SCAN BAND is CUSTOM again');
 check(row('FREQUENCY').value === '146.94 MHZ' && row('RX TONE').value === 'D754I' && row('= PRESS').value === 'WEATHER' && row('APRS SSID').value === '7',
   'read again: the changes are there');
 
