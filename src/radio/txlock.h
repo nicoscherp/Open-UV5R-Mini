@@ -36,7 +36,7 @@
 typedef enum { TXL_LOCKED, TXL_HAM, TXL_LOCAL, TXL_HAM_LOCAL, TXL_UNLOCKED, TXL_COUNT } TxLock_t;
 typedef enum { REGION_ITU, REGION_US, REGION_EU, REGION_AU, REGION_COUNT } Region_t;
 
-#define REGION_DEFAULT REGION_US   /* when the region is chosen on the config page and none was saved */
+#define REGION_DEFAULT REGION_EU   /* when the region is chosen on the config page and none was saved (ours: EU, 2026-12-10; upstream US) */
 
 void        TXLOCK_Set(TxLock_t mode, Region_t region);   /* out-of-range or unavailable values fall back */
 TxLock_t    TXLOCK_Mode(void);

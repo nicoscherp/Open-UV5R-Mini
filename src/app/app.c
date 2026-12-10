@@ -941,11 +941,11 @@ static void draw_main(void)
 
 /* ------------------------------------------------------------------------------------------- menu */
 enum { M_AB, M_DW, M_MEM, M_SCAN, M_SCANMODE, M_SQL, M_VOL, M_STEP, M_BW, M_MOD, M_RXTONE, M_TXTONE, M_SHIFT,
-       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_SCANLO, M_SCANHI, M_NAME, M_ZONE, M_SET0 };
+       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_SCANLO, M_SCANHI, M_NAME, M_ZONE, M_SCANBAND, M_SET0 };
 static const char *const MENU_NAMES[M_SET0] = {
 	"A/B", "DUAL WATCH", "MEMORY", "SCAN", "SCAN MODE", "SQUELCH", "VOLUME", "STEP", "BANDWIDTH", "MODULATION",
 	"RX TONE", "TX TONE", "SHIFT", "OFFSET", "TX POWER", "TONE SCAN", "TSCAN SAVE", "SAVE CH", "DEL CH", "SCAN ADD",
-	"CH NAME", "FREQUENCY", "SCAN FROM", "SCAN TO", "RADIO NAME", "ZONE",
+	"CH NAME", "FREQUENCY", "SCAN FROM", "SCAN TO", "RADIO NAME", "ZONE", "SCAN BAND",
 };
 
 /* Settings with a menu row each, kept in one byte: a list of names, or a number shown as add + mul x value with a unit
@@ -1071,7 +1071,8 @@ static const SetItem_t SET_ITEMS[] = {
 #define M_ABOUT    (M_BTNMAP + 1)
 #define M_NORMAL   (M_ABOUT + 1)         /* the normal menu: items 1..M_NORMAL */
 /* Hidden items, after the normal ones: shown only when the radio was switched on with = held (the update mode's key
- * without PTT-A), which opens the menu at the first of them. They go again when the menu is left. */
+ * without PTT-A), which opens the menu at REGION, just before them. They go again when the menu is left. REGION was
+ * hidden too; it is a normal item since 2026-12-10 (it also picks SCAN BAND's 2M and 70CM edges). */
 #define M_REGION   M_NORMAL
 #define M_TXLOCK   (M_NORMAL + 1)
 #define M_PCINST   (M_NORMAL + 2)        /* PC INSTALL (app/updater.h): set by the radio's own keys only */
@@ -1081,12 +1082,12 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 
 /* Sections (Sean, 2026-11-24): the first page lists them, with ABOUT at the bottom; items are numbered on from one
  * section to the next, so a number typed on any page goes straight to its item. CHANNEL holds what a channel keeps
- * (SAVE CH writes it), and squelch. The hidden items (REGION, TX LOCK, PC INSTALL) are the last of SYSTEM. */
+ * (SAVE CH writes it), and squelch. REGION and the hidden items (TX LOCK, PC INSTALL) are the last of SYSTEM. */
 #define SI(n) (M_SET0 + (n))             /* SET_ITEMS row n */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
-static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, M_TSCAN, M_TSCANSAVE, M_ZONE };
+static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_SCANBAND, M_SCANLO, M_SCANHI, M_TSCAN, M_TSCANSAVE, M_ZONE };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
 static const uint8_t SEC_SYS[] = { M_VOL, SI(31), SI(1), SI(0), SI(15), SI(16), M_BATT, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
                                    SI(14), M_NAME, M_BTNMAP, M_TASKS,
@@ -1094,7 +1095,7 @@ static const uint8_t SEC_SYS[] = { M_VOL, SI(31), SI(1), SI(0), SI(15), SI(16), 
                                    M_KEYTEST,
 #endif
                                    M_REGION, M_TXLOCK, M_PCINST };
-#define HIDDEN_N 3                       /* the hidden items at the end of SEC_SYS */
+#define HIDDEN_N 2                       /* the hidden items at the end of SEC_SYS (REGION is shown always, 2026-12-10) */
 static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(25), SI(26), SI(27) };
 
 /* APPS and BLUETOOTH: one row per app found in flash (module/loader.h); menu ids M_APP0 + n, the radio apps first,
@@ -1382,6 +1383,10 @@ static uint8_t  s_freq_n;
 
 static void scan_range(uint32_t *lo, uint32_t *hi);
 static void scan_range_set(bool low, uint32_t mhz);
+static uint8_t scanband_index(void);
+static void scanband_set(uint8_t b);
+#define SB_COUNT 7
+static const char *const L_SCANBAND[SB_COUNT] = { "CUSTOM", "2M", "70CM", "AIR 8.33K", "AIR 25K", "LPD", "PMR446" };
 
 static const char *const L_MOD[] = { "AUTO", "FM", "AM", "USB" };
 static const char *const L_TSAVE[] = { "RX+TX", "RX", "TX" };
@@ -1415,10 +1420,24 @@ static const char *menu_value(int i, char *b)
 	case M_SCAN:    return "START";
 	case M_SCANLO: case M_SCANHI: {
 		uint32_t lo, hi;
+		uint32_t f;
+		char *p;
 		scan_range(&lo, &hi);
-		copy_text(put_num(b, (unsigned)((i == M_SCANLO ? lo : hi) / 100000u)), " MHZ", 5);
+		f = i == M_SCANLO ? lo : hi;
+		p = put_num(b, (unsigned)(f / 100000u));
+		if (f % 100000u) {               /* a band's edge: the decimals too, without trailing zeros (446.00625) */
+			unsigned k = (unsigned)(f % 100000u), d = 10000u;
+			*p++ = '.';
+			while (k) {
+				*p++ = (char)('0' + k / d);
+				k %= d;
+				d /= 10u;
+			}
+		}
+		copy_text(p, " MHZ", 5);
 		return b;
 	}
+	case M_SCANBAND: return L_SCANBAND[scanband_index()];
 	case M_TSCAN:   return "START";
 	case M_TSCANSAVE: return L_TSAVE[tsave_index()];
 	case M_SCANMODE: return L_SCANMODE[scanmode_index()];
@@ -1705,6 +1724,9 @@ static void menu_change(int i, int dir)
 	case M_SCANMODE:
 		gStock.raw[SET_SCAN_MODE] = (uint8_t)((scanmode_index() + 3 + dir) % 3);
 		break;
+	case M_SCANBAND:
+		scanband_set((uint8_t)((scanband_index() + SB_COUNT + (dir ? dir : 1)) % SB_COUNT));
+		break;
 	case M_SQL:   gVfo.squelch = (uint8_t)((gVfo.squelch + 10 + dir) % 10); channel_keep(); break;
 	case M_VOL:   gVfo.volume = (uint8_t)((gVfo.volume + 16 + dir) % 16); break;
 	case M_STEP:  gVfo.step = (uint8_t)((gVfo.step + RADIO_StepCount + dir) % RADIO_StepCount); channel_keep(); break;
@@ -1832,7 +1854,7 @@ static void draw_menu(void)
 			int id = sec_item(s_menu_sec, m.top + r);
 			m.name[r] = menu_name(id);
 			m.num[r] = (uint8_t)(first + m.top + r);
-			m.hidden[r] = id == M_REGION || id == M_TXLOCK || id == M_PCINST;
+			m.hidden[r] = id == M_TXLOCK || id == M_PCINST;
 		}
 		m.value = menu_value(s_menu_sel, b);
 		if (s_menu_sel >= M_APP0 && menu_app(s_menu_sel)) {   /* the version, small */
@@ -2083,10 +2105,59 @@ static void tscan_tick(void)
 }
 
 /* ------------------------------------------------------------------------------------------- scanning */
-/* The stock VFO scan range, whole MHz (setting bytes 0x2C-0x2F); stock defaults 400-470. */
+/* SCAN BAND: the VFO scans one of these instead of the SCAN FROM/TO range. Saved in the top 4 bits of setting byte
+ * 0x2F (the high byte of SCAN TO, which is at most 2 for a range up to 660 MHz); 0 = CUSTOM, the SCAN FROM/TO range.
+ * 2M and 70CM use the VFO's step; the channel bands their own grid (lo is a channel). 70CM is 430-438 MHz outside the
+ * US and Australia (the satellite part 435-438 included, 438-440 left out), as asked for (2026-12-10).
+ * AIR 8.33K: the 8.33 kHz channel grid, three to each 25 kHz (x.000, x.00833, x.01667, 10 Hz rounded), so it also
+ * visits every 25 kHz channel; three times the hops of AIR 25K. */
+#define STEP_833 1u                              /* ScanBand_t.step: the 8.33 kHz airband grid */
+typedef struct { uint32_t lo, hi; uint16_t step; } ScanBand_t;   /* 10 Hz; step 0 = the VFO's */
+static const ScanBand_t SCAN_BANDS[SB_COUNT] = {
+	{ 0, 0, 0 },                             /* CUSTOM */
+	{ 14400000u, 14600000u, 0 },             /* 2M; 144-148 in US/AU */
+	{ 43000000u, 43800000u, 0 },             /* 70CM; 420-450 in US/AU */
+	{ 11800000u, 13699167u, STEP_833 },      /* AIR 8.33K, 2280 channels */
+	{ 11800000u, 13697500u, 2500 },          /* AIR 25K, 760 channels */
+	{ 43307500u, 43477500u, 2500 },          /* LPD433, 69 channels */
+	{ 44600625u, 44619375u, 1250 },          /* PMR446, 16 channels */
+};
+
+/* a channel band's grid: the last channel's number, a frequency's channel (the nearest on 8.33, else the one at or
+ * under it) and a channel's frequency */
+static uint32_t ch_last(uint32_t lo, uint32_t hi, uint16_t st) { return st == STEP_833 ? (hi - lo) * 3u / 2500u : (hi - lo) / st; }
+static uint32_t ch_of(uint32_t f, uint32_t lo, uint16_t st) { return st == STEP_833 ? ((f - lo) * 3u + 1250u) / 2500u : (f - lo) / st; }
+static uint32_t ch_freq(uint32_t n, uint32_t lo, uint16_t st)
+{
+	if (st != STEP_833)
+		return lo + n * st;
+	return lo + n / 3u * 2500u + (n % 3u == 1u ? 833u : n % 3u == 2u ? 1667u : 0u);
+}
+
+static uint8_t scanband_index(void) { return (uint8_t)(gStock.raw[0x2F] >> 4 < SB_COUNT ? gStock.raw[0x2F] >> 4 : 0); }
+static void scanband_set(uint8_t b) { gStock.raw[0x2F] = (uint8_t)((gStock.raw[0x2F] & 0x0Fu) | (b < SB_COUNT ? b : 0) << 4); }
+
+/* the scan grid: the band's own step from its lo, or 0 (the VFO's step, from 0) */
+static uint16_t scanband_step(void) { return SCAN_BANDS[scanband_index()].step; }
+
+/* The VFO scan range: SCAN BAND's band, or the stock range in whole MHz (setting bytes 0x2C-0x2F; defaults 400-470). */
 static void scan_range(uint32_t *lo, uint32_t *hi)
 {
-	uint32_t l = (uint32_t)(gStock.raw[0x2C] | gStock.raw[0x2D] << 8), h = (uint32_t)(gStock.raw[0x2E] | gStock.raw[0x2F] << 8);
+	uint8_t b = scanband_index();
+	uint32_t l = (uint32_t)(gStock.raw[0x2C] | gStock.raw[0x2D] << 8), h = (uint32_t)(gStock.raw[0x2E] | (gStock.raw[0x2F] & 0x0Fu) << 8);
+
+	if (b) {
+		bool wide = TXLOCK_Region() == REGION_US || TXLOCK_Region() == REGION_AU;
+		*lo = SCAN_BANDS[b].lo;
+		*hi = SCAN_BANDS[b].hi;
+		if (wide && b == 1)
+			*hi = 14800000u;
+		if (wide && b == 2) {
+			*lo = 42000000u;
+			*hi = 45000000u;
+		}
+		return;
+	}
 
 	if (!l || h <= l || h > FREQ_GAP_LO / 100000u) {
 		l = 400;
@@ -2101,9 +2172,9 @@ static void scan_range_set(bool low, uint32_t mhz)
 {
 	uint32_t lo, hi;
 
-	scan_range(&lo, &hi);
+	scan_range(&lo, &hi);                /* a band's edges when one is chosen: editing makes them the CUSTOM range */
 	lo /= 100000u;
-	hi /= 100000u;
+	hi = (hi + 99999u) / 100000u;
 	if (low)
 		lo = mhz;
 	else
@@ -2210,6 +2281,20 @@ static bool scan_next(void)
 	}
 	uint32_t lo, hi, st = RADIO_Steps[gVfo.step], f;
 	scan_range(&lo, &hi);
+	if (scanband_step()) {               /* a channel band: by channel number on its own grid */
+		uint16_t bs = scanband_step();
+		uint32_t last = ch_last(lo, hi, bs), n;
+		if (gVfo.freq < lo || gVfo.freq > hi)
+			n = SCAN_Dir() > 0 ? 0 : last;
+		else {
+			n = ch_of(gVfo.freq, lo, bs);
+			n = SCAN_Dir() > 0 ? (n >= last ? 0 : n + 1u) : (n == 0 ? last : n - 1u);
+		}
+		for (unsigned i = 0; i < SKIP_F && skipped(ch_freq(n, lo, bs)); i++)
+			n = SCAN_Dir() > 0 ? (n >= last ? 0 : n + 1u) : (n == 0 ? last : n - 1u);
+		vfo_retune(ch_freq(n, lo, bs));
+		return true;
+	}
 	f = gVfo.freq - gVfo.freq % st;
 	f = SCAN_Dir() > 0 ? f + st : f - st;
 	if (f < lo || f > hi || gVfo.freq < lo || gVfo.freq > hi)
@@ -5850,6 +5935,7 @@ static int list_info(int id, int *at)
 	case M_DW:       *at = gStock.raw[SET_DUAL_WATCH] ? 1 : 0; return 2;
 	case M_MEM:      *at = s_mr; return 2;
 	case M_SCANMODE: *at = scanmode_index(); return 3;
+	case M_SCANBAND: *at = scanband_index(); return SB_COUNT;
 	case M_TSCANSAVE: *at = tsave_index(); return 3;
 	case M_SQL:      *at = gVfo.squelch; return 10;
 	case M_VOL:      *at = gVfo.volume; return 16;
@@ -5884,6 +5970,7 @@ const char *SETLIST_Option(int id, int k, char b[24])
 	case M_DW: case M_SCANADD: return L_ONOFF[k];
 	case M_MEM:      return L_MEM[k];
 	case M_SCANMODE: return L_SCANMODE[k];
+	case M_SCANBAND: return L_SCANBAND[k];
 	case M_TSCANSAVE: return L_TSAVE[k];
 	case M_STEP:     return fmt_step(b, (uint16_t)(RADIO_Steps[k] / (gVfo.mod == MOD_USB ? 25u : 1u)));
 	case M_BW:       return L_BW[k];
@@ -5987,6 +6074,7 @@ static const char *put_list(int id, int k)
 	case M_RXTONE: gVfo.rx_tone = TONE_Step(0, k); RADIO_Apply(); return 0;
 	case M_TXTONE: gVfo.tx_tone = TONE_Step(0, k); RADIO_Apply(); return 0;
 	case M_STEP:   gVfo.step = (uint8_t)k; RADIO_Apply(); channel_keep(); return 0;
+	case M_SCANBAND: scanband_set((uint8_t)k); return 0;
 	case M_SQL:    gVfo.squelch = (uint8_t)k; RADIO_Apply(); channel_keep(); return 0;
 	case M_VOL:    gVfo.volume = (uint8_t)k; RADIO_Apply(); return 0;
 	case M_SCANADD:
